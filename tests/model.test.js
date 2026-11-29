@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {parseCsv,mapRows,warnings,exportCsv,exportExceptions,pdfLines,skipPdfPageHeaders,prepareExceptionImport,validateMappingProfile,parseMappingProfiles,validatePdfPositions,positionedPdfLines} from '../src/model.js';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {parseCsv,mapRows,warnings,exportCsv,exportExceptions,pdfLines,skipPdfPageHeaders,prepareExceptionImport,validateMappingProfile,parseMappingProfiles,validatePdfPositions,positionedPdfLines,mergePdfDescriptionContinuations} from '../src/model.js';
 test('quoted CSV and duplicate/invalid prices are surfaced',()=>{const raw=parseCsv('sku,description,price,unit\nA,"Filter, blue",12.50,each\nA,Other,free,each');const rows=mapRows(raw.slice(1),{sku:0,description:1,price:2,unit:3});assert.equal(rows[0].description,'Filter, blue');assert.ok(warnings(rows[1],rows).length>=2);});
 test('CSV output neutralizes formula cells',()=>{assert.match(exportCsv([{sku:'=SUM(A1)',description:'x',price:'1',unit:'each',source:'page 1'}]),/'=SUM/);});
 test('PDF text lines retain page reference and x order',()=>{const rows=pdfLines([{str:'19.95',transform:[1,0,0,1,300,100]},{str:'RV-1',transform:[1,0,0,1,20,100]}],2);assert.deepEqual(rows,[{cells:['RV-1','19.95'],source:'page 2'}]);});
@@ -76,4 +76,36 @@ test('PDF templates reject overlapping, missing and invalid positions',()=>{
  const profile={version:1,name:'Supplier',format:'pdf',skipHeaders:false,positions:[0,120,280,380],mapping:{sku:0,description:1,price:2,unit:3}};
  assert.deepEqual(validateMappingProfile(profile,4).positions,profile.positions);
  assert.throws(()=>validateMappingProfile({...profile,format:'csv'},4),/CSV profiles cannot use/);
+});
+
+test('wrapped PDF descriptions merge only adjacent description-only lines on the same page',()=>{
+ const rows=[
+  {source:'page 1',cells:['RV-1','Heavy duty','12.50','each']},
+  {source:'page 1',cells:['','water hose','','']},
+  {source:'page 1',cells:['','with brass fittings','','']},
+  {source:'page 1',cells:['RV-2','Filter','7.00','each']},
+  {source:'page 2',cells:['','This is another page','','']}
+ ];
+ const merged=mergePdfDescriptionContinuations(rows);
+ assert.equal(merged.length,3);
+ assert.equal(merged[0].cells[1],'Heavy duty water hose with brass fittings');
+ assert.equal(merged[1].cells[0],'RV-2');
+ assert.equal(merged[2].cells[1],'This is another page');
+ assert.equal(rows[0].cells[1],'Heavy duty','source rows cannot be mutated');
+});
+test('continuations do not consume missing-price products or rows with SKU or price',()=>{
+ const rows=[
+  {source:'page 1',cells:['RV-1','Filter','','each']},
+  {source:'page 1',cells:['','separate line','','']},
+  {source:'page 1',cells:['RV-2','Other','2.50','each']},
+  {source:'page 1',cells:['','additional','3.00','']},
+  {source:'page 1',cells:['RV-3','New','4.00','each']}
+ ];
+ assert.equal(mergePdfDescriptionContinuations(rows).length,5);
+});
+test('mapping profiles support optional continuation mode only with PDF positions',()=>{
+ const p={version:1,name:'Wrapped',format:'pdf',skipHeaders:false,mapping:{sku:0,description:1,price:2,unit:3},positions:[0,120,280,380],mergeDescriptions:true};
+ assert.equal(validateMappingProfile(p,4).mergeDescriptions,true);
+ assert.throws(()=>validateMappingProfile({...p,positions:undefined},4),/require PDF/);
+ assert.throws(()=>validateMappingProfile({...p,mergeDescriptions:'yes'},4),/Invalid wrapped/);
 });
