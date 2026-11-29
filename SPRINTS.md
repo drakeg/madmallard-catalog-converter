@@ -16,6 +16,7 @@
 - [x] Guided sample and export handoff instructions with browser coverage 
 - [x] PDF.js canvas source preview, page navigation and row-to-source-page links with synthetic browser tests
 ## Sprint 2 — Pilot readiness and paid validation (active)
+- [x] Guard GitHub Pages deploy against artifact indexing delay and duplicate artifacts on reruns
 - [x] Deterministic synthetic extraction regression benchmark, CI gate, documented real-supplier measurement protocol
 - [ ] Authorized sample from a qualified buyer
 - [ ] Measure correction time and extraction accuracy
