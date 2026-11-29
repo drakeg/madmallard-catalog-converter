@@ -28,6 +28,10 @@ After loading supplier data, enter a profile name under **Reusable supplier mapp
 
 For supplier PDF catalogs with text fragments in irregular positions, load the PDF and open **PDF column-position template (advanced)**. Check **Use PDF X-coordinate boundaries** or enter the starting X coordinate of each column and select **Apply PDF column positions**. The four numeric boundaries are PDF coordinate units; each text fragment is assigned to the nearest column based on where it begins. Positions must increase from SKU through description, price and unit. All verification resets when a template is applied. Templates are opt-in and may require adjustment for each supplier layout. Save a profile while this mode is selected to remember the four positions for future supplier PDFs. No product data is stored in that profile. Optionally enable **Join description-only continuation lines** when using PDF X-coordinate mode. It joins an adjacent line containing only description text to a preceding product with SKU and numeric price, within the same page. This is a conservative heuristic, not guaranteed layout recognition: section headings or irregular text may still be misclassified, so review every result against the source PDF. Save the setting in a supplier profile if useful. Verify against the source preview before export.
 
+## Synthetic extraction regression benchmark
+
+Run `npm run benchmark` to print deterministic JSON reporting expected and extracted rows, exact row matches, field-level accuracy and mismatches across **fictional** supplier catalog scenarios. This runs in CI and fails if a regression is detected. These numbers are synthetic test coverage only: **they do not measure real-world supplier extraction quality, labor saved or customer demand**. For the real-catalog baseline and review-time measurement instructions, see [PILOT.md](PILOT.md).
+
 ## Run
 
 ```sh
