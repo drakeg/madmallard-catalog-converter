@@ -128,3 +128,26 @@ test('PDF column-position template can reassemble split supplier fields and save
  await expect(page.getByLabel('price 0',{exact:true})).toHaveValue('14.95');
  await expect(page.locator('#download')).toBeDisabled();
 });
+
+test('opt-in continuation parsing joins wrapped description but leaves unrelated products',async({page})=>{
+ const pdf=await PDFDocument.create();const p=pdf.addPage();const font=await pdf.embedFont(StandardFonts.Helvetica);
+ for(const [text,x,y]of [['RV-44',30,720],['Heavy duty',150,720],['12.50',320,720],['each',430,720],['water hose',150,705],['RV-45',30,680],['Adapter',150,680],['8.00',320,680],['each',430,680]])p.drawText(text,{x,y,size:12,font});
+ await page.goto('/');
+ await page.locator('#file').setInputFiles({name:'wrapped.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});
+ await page.locator('#apply-positions').click();
+ await expect(page.locator('#rows tr')).toHaveCount(3);
+ await page.locator('#merge-descriptions').check();
+ await expect(page.locator('#rows tr')).toHaveCount(2);
+ await expect(page.getByLabel('description 0',{exact:true})).toHaveValue('Heavy duty water hose');
+ await expect(page.getByLabel('sku 1',{exact:true})).toHaveValue('RV-45');
+ await page.locator('#profile-name').fill('Wrapped supplier');
+ await page.locator('#save-profile').click();
+ const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('madmallard.catalog.mapping-profiles.v1')));
+ expect(data[0].mergeDescriptions).toBe(true);
+ await page.locator('#merge-descriptions').uncheck();
+ await expect(page.locator('#rows tr')).toHaveCount(3);
+ await page.locator('#profile-select').selectOption('Wrapped supplier');
+ await page.locator('#load-profile').click();
+ await expect(page.locator('#rows tr')).toHaveCount(2);
+ await expect(page.locator('#download')).toBeDisabled();
+});
