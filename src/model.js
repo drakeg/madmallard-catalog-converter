@@ -78,7 +78,7 @@ export function mergePdfDescriptionContinuations(lines){
   if(previous&&previous.source===row.source&&cells.length===4&&
     !cells[0]?.trim()&&cells[1]?.trim()&&!cells[2]?.trim()&&!cells[3]?.trim()&&
     previous.cells[0]?.trim()&&previous.cells[1]?.trim()&&
-    /^\\d+(?:\\.\\d{1,2})?$/.test(previous.cells[2]?.trim()||'')){
+    /^\d+(?:\.\d{1,2})?$/.test(previous.cells[2]?.trim()||'')){
    previous.cells[1]+=' '+cells[1].trim();
   }else{
    merged.push({source:row.source,cells:[...cells]});
