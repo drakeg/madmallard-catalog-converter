@@ -1,6 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import {fields,parseCsv,pdfLines,mapRows,warnings,exportCsv,exportExceptions,skipPdfPageHeaders,prepareExceptionImport,PROFILE_STORAGE_KEY,validateMappingProfile,parseMappingProfiles,validatePdfPositions,positionedPdfLines} from './model.js';
+import {fields,parseCsv,pdfLines,mapRows,warnings,exportCsv,exportExceptions,skipPdfPageHeaders,prepareExceptionImport,PROFILE_STORAGE_KEY,validateMappingProfile,parseMappingProfiles,validatePdfPositions,positionedPdfLines,mergePdfDescriptionContinuations} from './model.js';
 import './style.css';
 pdfjs.GlobalWorkerOptions.workerSrc=worker;
 const $=id=>document.getElementById(id);let raw=[],rows=[],busy=false,generation=0,sourceIsPdf=false,workspaceId='',pendingCorrections=[],previewPdf=null,previewTask=null,previewRender=null,previewRequest=0,pdfTextPages=[];
@@ -12,7 +12,10 @@ function readPositions(){return validatePdfPositions(['pdf-start-sku','pdf-start
 function usePositionedColumns(){return sourceIsPdf&&$('pdf-position-mode').checked;}
 function rebuildPdfRows(){
  if(!sourceIsPdf)return;
- raw=pdfTextPages.flatMap(({items,page})=>usePositionedColumns()?positionedPdfLines(items,page,readPositions()):pdfLines(items,page));
+ raw=pdfTextPages.flatMap(({items,page})=>{
+  const extracted=usePositionedColumns()?positionedPdfLines(items,page,readPositions()):pdfLines(items,page);
+  return usePositionedColumns()&&$('merge-descriptions').checked?mergePdfDescriptionContinuations(extracted):extracted;
+ });
  if(raw.length>501)throw Error('Too many extracted rows.');
  const count=Math.max(4,...raw.map(r=>r.cells.length));
  for(const field of fields){
@@ -46,7 +49,7 @@ function clearPending(){pendingCorrections=[];$('correction-preview').hidden=tru
 
 function resetPdfPreview(){previewRequest++;if(previewRender){previewRender.cancel();previewRender=null;}if(previewTask){previewTask.destroy().catch(()=>{});previewTask=null;}previewPdf=null;$('pdf-preview').hidden=true;$('pdf-canvas').width=0;$('pdf-canvas').height=0;$('pdf-page').textContent='';}
 async function renderSourcePage(pageNumber){if(!previewPdf)return;const n=Math.max(1,Math.min(previewPdf.numPages,Number(pageNumber)||1));const request=++previewRequest;if(previewRender){previewRender.cancel();previewRender=null;}$('pdf-page').textContent='Loading page '+n+' of '+previewPdf.numPages+'…';try{const page=await previewPdf.getPage(n);if(request!==previewRequest)return;const viewport=page.getViewport({scale:1});const maxWidth=Math.max(240,Math.min(680,$('pdf-canvas').parentElement.clientWidth-16));const scale=Math.min(1.7,maxWidth/viewport.width);const finalViewport=page.getViewport({scale});const canvas=$('pdf-canvas');canvas.width=Math.ceil(finalViewport.width);canvas.height=Math.ceil(finalViewport.height);previewRender=page.render({canvasContext:canvas.getContext('2d'),viewport:finalViewport});await previewRender.promise;if(request!==previewRequest)return;$('pdf-page').textContent='Page '+n+' of '+previewPdf.numPages;$('pdf-prev').disabled=n===1;$('pdf-next').disabled=n===previewPdf.numPages;$('pdf-preview').dataset.page=String(n);}catch(e){if(e?.name!=='RenderingCancelledException'&&request===previewRequest)$('pdf-page').textContent='Could not display page '+n;}finally{if(request===previewRequest)previewRender=null;}}
-function clear(){resetPdfPreview();$('profile-controls').hidden=true;$('profile-status').textContent='';clearPending();workspaceId='';generation++;raw=[];rows=[];pdfTextPages=[];sourceIsPdf=false;$('pdf-position-mode').checked=false;$('pdf-position-controls').hidden=true;$('skip-headers').checked=false;$('header-control').hidden=true;$('review').hidden=true;$('rows').replaceChildren();$('mapping').replaceChildren();$('file').value='';tell('Workspace cleared. No data was stored.');}
+function clear(){resetPdfPreview();$('profile-controls').hidden=true;$('profile-status').textContent='';clearPending();workspaceId='';generation++;raw=[];rows=[];pdfTextPages=[];sourceIsPdf=false;$('merge-descriptions').checked=false;$('pdf-position-mode').checked=false;$('pdf-position-controls').hidden=true;$('skip-headers').checked=false;$('header-control').hidden=true;$('review').hidden=true;$('rows').replaceChildren();$('mapping').replaceChildren();$('file').value='';tell('Workspace cleared. No data was stored.');}
 function load(data){workspaceId=crypto.randomUUID();clearPending();if(data.length>501)throw Error('Maximum 500 rows plus a header.');raw=data;const n=Math.max(4,...data.map(r=>r.cells.length));$('mapping').replaceChildren();fields.forEach((f,i)=>{const label=document.createElement('label');label.textContent=f;const select=document.createElement('select');select.id='map-'+f;for(let j=0;j<n;j++){const opt=document.createElement('option');opt.value=j;opt.textContent='Column '+(j+1)+' — '+(data[0]?.cells[j]||'empty').slice(0,35);select.append(opt);}select.value=i;label.append(select);$('mapping').append(label);});$('review').hidden=false;$('profile-controls').hidden=false;refreshProfiles();apply();}
 function apply(){
  try{
@@ -105,7 +108,7 @@ $('save-profile').onclick=()=>{
  if(!raw.length)return;
  const name=$('profile-name').value.trim();
  try{
-  const profile=validateMappingProfile({version:1,name,format:sourceFormat(),mapping:currentMapping(),skipHeaders:sourceIsPdf&&$('skip-headers').checked,...(usePositionedColumns()?{positions:readPositions()}:{})},currentColumns());
+  const profile=validateMappingProfile({version:1,name,format:sourceFormat(),mapping:currentMapping(),skipHeaders:sourceIsPdf&&$('skip-headers').checked,...(usePositionedColumns()?{positions:readPositions(),mergeDescriptions:$('merge-descriptions').checked}:{})},currentColumns());
   const profiles=listProfiles();if(!profiles)return;
   if(profiles.some(p=>p.name.toLocaleLowerCase()===profile.name.toLocaleLowerCase()))throw Error('That profile name already exists. Choose another name or delete the old profile.');
   if(profiles.length>=20)throw Error('Maximum 20 profiles. Delete an old profile first.');
@@ -119,6 +122,7 @@ $('load-profile').onclick=()=>{
   if(profile.format!==sourceFormat())throw Error('This profile belongs to another file type.');
   const valid=validateMappingProfile(profile,currentColumns());
   $('pdf-position-mode').checked=sourceIsPdf&&Boolean(valid.positions);
+  $('merge-descriptions').checked=sourceIsPdf&&Boolean(valid.positions)&&Boolean(valid.mergeDescriptions);
   if(sourceIsPdf&&valid.positions){
    ['pdf-start-sku','pdf-start-description','pdf-start-price','pdf-start-unit'].forEach((id,i)=>$(id).value=String(valid.positions[i]));
   }
@@ -139,3 +143,5 @@ $('pdf-next').onclick=()=>renderSourcePage(Number($('pdf-preview').dataset.page|
 
 $('pdf-position-mode').onchange=()=>{if(sourceIsPdf)apply();};
 $('apply-positions').onclick=()=>{if(sourceIsPdf){$('pdf-position-mode').checked=true;apply();}};
+
+$('merge-descriptions').onchange=()=>{if(sourceIsPdf&&usePositionedColumns())apply();};
