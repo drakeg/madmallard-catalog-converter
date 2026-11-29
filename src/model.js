@@ -63,6 +63,30 @@ export function positionedPdfLines(items,page,starts){
  });
 }
 
+
+/**
+ * Opt-in, conservative continuation merger for four-column positioned PDF rows.
+ * Merge only an adjacent line containing description text exclusively, into
+ * a preceding product with SKU, description, and valid price. Never cross pages.
+ * Keep the source rows unchanged so switching this option off is reversible.
+ */
+export function mergePdfDescriptionContinuations(lines){
+ const merged=[];
+ for(const row of lines){
+  const cells=row.cells||[];
+  const previous=merged[merged.length-1];
+  if(previous&&previous.source===row.source&&cells.length===4&&
+    !cells[0]?.trim()&&cells[1]?.trim()&&!cells[2]?.trim()&&!cells[3]?.trim()&&
+    previous.cells[0]?.trim()&&previous.cells[1]?.trim()&&
+    /^\\d+(?:\\.\\d{1,2})?$/.test(previous.cells[2]?.trim()||'')){
+   previous.cells[1]+=' '+cells[1].trim();
+  }else{
+   merged.push({source:row.source,cells:[...cells]});
+  }
+ }
+ return merged;
+}
+
 // Explicitly opt-in: the first extracted line of each PDF page may be a product.
 export function skipPdfPageHeaders(raw){
  const encountered=new Set();
@@ -81,10 +105,12 @@ export function validateMappingProfile(profile,columnCount){
  if(!['pdf','csv'].includes(profile.format))throw Error('Unsupported profile format.');
  if(typeof profile.skipHeaders!=='boolean')throw Error('Invalid header option.');
  if(profile.format==='csv'&&profile.skipHeaders)throw Error('CSV profiles cannot skip PDF page headers.');
+ if(profile.mergeDescriptions!==undefined&&typeof profile.mergeDescriptions!=='boolean')throw Error('Invalid wrapped-description option.');
+ if(profile.mergeDescriptions&&(!profile.positions||profile.format!=='pdf'))throw Error('Wrapped descriptions require PDF column positions.');
  if(profile.positions!==undefined && profile.format!=='pdf')throw Error('CSV profiles cannot use PDF positions.');
  if(profile.positions!==undefined)validatePdfPositions(profile.positions);
  if(!profile.mapping||fields.some(f=>!Number.isSafeInteger(profile.mapping[f])||profile.mapping[f]<0||profile.mapping[f]>=columnCount))throw Error('Profile refers to columns not present in this catalog.');
- return {version:1,name:profile.name.trim(),format:profile.format,skipHeaders:profile.skipHeaders,mapping:Object.fromEntries(fields.map(f=>[f,profile.mapping[f]])),...(profile.positions?{positions:[...profile.positions]}:{})};
+ return {version:1,name:profile.name.trim(),format:profile.format,skipHeaders:profile.skipHeaders,mapping:Object.fromEntries(fields.map(f=>[f,profile.mapping[f]])),...(profile.positions?{positions:[...profile.positions]}:{}),...(profile.mergeDescriptions?{mergeDescriptions:true}:{})};
 }
 export function parseMappingProfiles(json){
  if(json==null||json==='')return [];
