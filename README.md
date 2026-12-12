@@ -32,6 +32,12 @@ For supplier PDF catalogs with text fragments in irregular positions, load the P
 
 Run `npm run benchmark` to print deterministic JSON reporting expected and extracted rows, exact row matches, field-level accuracy and mismatches across **fictional** supplier catalog scenarios. This runs in CI and fails if a regression is detected. These numbers are synthetic test coverage only: **they do not measure real-world supplier extraction quality, labor saved or customer demand**. For the real-catalog baseline and review-time measurement instructions, see [PILOT.md](PILOT.md).
 
+## White-label configuration (browser-local prototype)
+
+Open **Branding settings** on the application homepage. Set a business/application name, six-digit accent color, and optional PNG/JPEG/WebP logo (maximum 300 KB), then choose **Save branding**. The name, color and logo are saved **only after clicking Save** in this browser's local storage. They are not uploaded to a server. The header, tab title, favicon and CSV download filenames reflect the saved name; no existing supplier data or verified rows are stored. Reset clears the branding on this browser. A different browser/device or a self-hosted deployment requires configuration separately; this is not multi-tenant account branding.
+
+The customer-facing header no longer embeds the agency name. The expandable **About · Open-source licenses** section remains present, with a link to bundled dependency notices and the application license. Redistributions must retain legally required notices. See [THIRD_PARTY.md](THIRD_PARTY.md). This is the first white-label increment, not a claim of full tenant-level branding, custom domains or branded PDFs.
+
 ## Run
 
 ```sh
