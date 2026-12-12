@@ -1,9 +1,49 @@
 import * as pdfjs from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {fields,parseCsv,pdfLines,mapRows,warnings,exportCsv,exportExceptions,skipPdfPageHeaders,prepareExceptionImport,PROFILE_STORAGE_KEY,validateMappingProfile,parseMappingProfiles,validatePdfPositions,positionedPdfLines,mergePdfDescriptionContinuations} from './model.js';
+import {BRAND_KEY,DEFAULT_BRAND,readBranding,saveBranding,brandFilename} from './branding.js';
 import './style.css';
 pdfjs.GlobalWorkerOptions.workerSrc=worker;
 const $=id=>document.getElementById(id);let raw=[],rows=[],busy=false,generation=0,sourceIsPdf=false,workspaceId='',pendingCorrections=[],previewPdf=null,previewTask=null,previewRender=null,previewRequest=0,pdfTextPages=[];
+let activeBrand=readBranding(localStorage);
+function applyBranding(brand){
+ activeBrand=brand;
+ document.title=brand.name;
+ $('brand-name').textContent=brand.name;
+ $('brand-input-name').value=brand.name;
+ $('brand-input-color').value=brand.accent;
+ document.documentElement.style.setProperty('--customer-accent',brand.accent);
+ const logo=$('brand-logo');logo.hidden=!brand.logo;
+ if(brand.logo)logo.src=brand.logo;else logo.removeAttribute('src');
+ // SVG icon uses only validated color and static markup; no uploaded SVGs.
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="'+brand.accent+'"/><text x="32" y="45" text-anchor="middle" font-family="sans-serif" font-size="40" fill="#101c2b">'+brand.name.slice(0,1).replace(/[<&"'\\]/g,'')+'</text></svg>';
+ $('brand-favicon').href='data:image/svg+xml,'+encodeURIComponent(svg);
+}
+applyBranding(activeBrand);
+$('brand-save').onclick=async()=>{
+ try{
+  const input=$('brand-input-logo'),file=input.files[0];
+  let logo=activeBrand.logo;
+  if(file){
+   if(file.size>300*1024||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Logo must be PNG, JPEG, or WebP and at most 300 KB.');
+   const bytes=new Uint8Array(await file.arrayBuffer());
+   // Check file signature, not merely the browser-provided MIME type.
+   const png=bytes.length>=8&&[137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b);
+   const jpg=bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
+   const webp=bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
+   if(!(file.type==='image/png'&&png||file.type==='image/jpeg'&&jpg||file.type==='image/webp'&&webp))throw Error('Logo file contents do not match its image type.');
+   const data=Array.from(bytes,byte=>String.fromCharCode(byte)).join('');
+   logo='data:'+file.type+';base64,'+btoa(data);
+  }
+  const next=saveBranding(localStorage,{name:$('brand-input-name').value,accent:$('brand-input-color').value,logo});
+  applyBranding(next);input.value='';
+  $('brand-status').textContent='Branding saved on this browser. No supplier files or product data were stored.';
+ }catch(e){$('brand-status').textContent='Branding not saved: '+e.message;}
+};
+$('brand-reset').onclick=()=>{
+ try{localStorage.removeItem(BRAND_KEY);applyBranding({...DEFAULT_BRAND});$('brand-input-logo').value='';$('brand-status').textContent='Default branding restored on this browser.';}
+ catch(e){$('brand-status').textContent='Could not reset branding: '+e.message;}
+};
 function tell(s){$('status').textContent=s;}
 
 function sourceFormat(){return sourceIsPdf?'pdf':'csv';}
@@ -60,7 +100,7 @@ function apply(){
 function summary(){const good=rows.filter(r=>r.verified&&!warnings(r,rows).length).length;$('summary').textContent=rows.length+' extracted rows · '+good+' verified and valid · '+(rows.length-good)+' needing attention';$('download').disabled=!good;}
 function render(){const tbody=$('rows');tbody.replaceChildren();for(const row of rows){const tr=document.createElement('tr');const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=row.verified;check.setAttribute('aria-label','Verify '+row.source+' '+row.id);check.onchange=()=>{clearPending();row.verified=check.checked;summary();};td.append(check);tr.append(td);for(const f of fields){const cell=document.createElement('td');const input=document.createElement('input');input.value=row[f];input.setAttribute('aria-label',f+' '+row.id);input.onchange=()=>{clearPending();row[f]=input.value;row.verified=false;render();};cell.append(input);tr.append(cell);}const source=document.createElement('td');source.textContent=row.source;if(previewPdf&&/^page \d+$/.test(row.source)){const go=document.createElement('button');go.type='button';go.className='source-link';go.textContent='View page';go.setAttribute('aria-label','View source '+row.source+' for row '+row.id);go.onclick=()=>renderSourcePage(Number(row.source.slice(5)));source.append(go);}tr.append(source);const warning=document.createElement('td');warning.textContent=warnings(row,rows).join('; ');tr.append(warning);const removeCell=document.createElement('td');const remove=document.createElement('button');remove.textContent='Remove';remove.setAttribute('aria-label','Remove row '+row.id);remove.onclick=()=>{clearPending();rows=rows.filter(r=>r.id!==row.id);render();};removeCell.append(remove);tr.append(removeCell);tbody.append(tr);}summary();}
 async function choose(file){if(!file||busy)return;resetPdfPreview();clearPending();busy=true;const run=++generation;$('review').hidden=true;rows=[];raw=[];tell('Reading locally…');let pdf,loadingTask;try{if(file.size>10*1024*1024)throw Error('File exceeds 10 MB.');let data;if(file.name.toLowerCase().endsWith('.csv')){data=parseCsv(await file.text());}else if(file.name.toLowerCase().endsWith('.pdf')){loadingTask=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false});pdf=await loadingTask.promise;if(pdf.numPages>20)throw Error('PDF exceeds the 20-page pilot limit.');data=[];pdfTextPages=[];for(let n=1;n<=pdf.numPages;n++){if(run!==generation)return;const page=await pdf.getPage(n);const items=(await page.getTextContent()).items;pdfTextPages.push({items,page:n});data.push(...pdfLines(items,n));if(data.length>501)throw Error('Too many extracted rows. Choose a smaller PDF.');}if(!data.length)throw Error('No readable text found. Scanned PDFs need OCR and are not supported.');}else throw Error('Choose a .pdf or .csv file.');if(run===generation){sourceIsPdf=file.name.toLowerCase().endsWith('.pdf');$('pdf-position-controls').hidden=!sourceIsPdf;$('header-control').hidden=!sourceIsPdf;if(sourceIsPdf){previewPdf=pdf;previewTask=loadingTask;loadingTask=null;$('pdf-preview').hidden=false;$('pdf-prev').disabled=true;$('pdf-next').disabled=pdf.numPages===1;renderSourcePage(1);}load(data);}}catch(e){if(run===generation)tell('Unable to load: '+e.message);}finally{if(loadingTask)await loadingTask.destroy();busy=false;}}
-function download(data,name,exceptions=false){const blob=new Blob([exceptions?exportExceptions(data,rows,workspaceId):exportCsv(data)],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);tell(name+' downloaded. Open it in a spreadsheet editor and match its columns to your inventory import format. This converter does not update inventory.');}
+function download(data,name,exceptions=false){const blob=new Blob([exceptions?exportExceptions(data,rows,workspaceId):exportCsv(data)],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=brandFilename(activeBrand.name,name);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);tell(name+' downloaded. Open it in a spreadsheet editor and match its columns to your inventory import format. This converter does not update inventory.');}
 $('file').onchange=()=>choose($('file').files[0]);$('clear').onclick=clear;$('apply').onclick=apply;$('skip-headers').onchange=apply;
 $('sample').onclick=()=>{if(busy)return;clear();load(parseCsv('RV-001,Water filter,19.95,each\nRV-002,Hose adapter,8.50,pack of 2'));tell('Two fictional sample products loaded below. Verify their values, check Verified?, then download reviewed CSV.');$('review').scrollIntoView({behavior:'smooth',block:'start'});};
 $('download').onclick=()=>download(rows.filter(r=>r.verified&&!warnings(r,rows).length),'reviewed-catalog.csv');
