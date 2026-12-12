@@ -1,2 +1,4 @@
 # Third-party notices
 PDF.js / pdfjs-dist: Mozilla and contributors, Apache-2.0. Papa Parse: Matthew Holt and contributors, MIT. Vite: contributors, MIT. Installed package versions are pinned in package-lock.json. Upstream license files are retained in node_modules during builds and copied into dist/licenses by the notice script. Application code is MIT. Development dependencies include Playwright (Apache-2.0) and pdf-lib (MIT). Review resolved dependencies before distributing packaged binaries. No AI model or paid API is required. Original proposal used pdfplumber; this browser implementation uses PDF.js instead and does not bundle pdfplumber.
+
+The customer-facing app offers an About · Open-source licenses panel. White-label naming does not grant the right to remove source license obligations, copyright notices, or third-party trademark limitations. Customer-uploaded logo files are handled locally and are not redistributed in source or bundled builds.
