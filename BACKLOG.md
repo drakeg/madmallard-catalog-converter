@@ -1,6 +1,8 @@
 # Backlog
 | Priority | Task | Acceptance |
 |---|---|---|
+| P0 | White-label branding baseline | GUI name, accent, raster logo, tab/favicon and download filenames; preserve notices; browser-local opt-in (implemented) |
+| P1 | Deployment-level branding | Configure defaults per installation and audit customer-facing exports, no tenant server yet |
 | P0 | Pages artifact readiness | Wait for one indexed Pages artifact; report duplicate artifacts instead of unreliable deploy (implemented) |
 | P0 | Verify first hosted prototype | CSV/PDF selection and export work on Pages subpath |
 | P0 | Browser regression tests | review gate, edited verification reset, PDF and CSV |
