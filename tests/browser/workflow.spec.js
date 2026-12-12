@@ -151,3 +151,42 @@ test('opt-in continuation parsing joins wrapped description but leaves unrelated
  await expect(page.locator('#rows tr')).toHaveCount(2);
  await expect(page.locator('#download')).toBeDisabled();
 });
+
+test('branding settings persist only on save, reload correctly, and preserve licenses',async({page})=>{
+ await page.goto('/');
+ await expect(page.locator('#brand-name')).toHaveText('Catalog Converter');
+ await page.locator('#branding-settings summary').click();
+ await page.locator('#brand-input-name').fill('Smith RV Parts');
+ await page.locator('#brand-input-color').fill('#ffcc00');
+ await expect(page.locator('#brand-name')).toHaveText('Catalog Converter');
+ expect(await page.evaluate(()=>localStorage.getItem('catalog-converter.brand.v1'))).toBeNull();
+ await page.locator('#brand-save').click();
+ await expect(page.locator('#brand-name')).toHaveText('Smith RV Parts');
+ await expect(page).toHaveTitle('Smith RV Parts');
+ await expect(page.locator('#brand-status')).toContainText('saved on this browser');
+ const stored=await page.evaluate(()=>localStorage.getItem('catalog-converter.brand.v1'));
+ expect(stored).toContain('Smith RV Parts');
+ expect(stored).not.toContain('Water filter');
+ await page.reload();
+ await expect(page.locator('#brand-name')).toHaveText('Smith RV Parts');
+ await page.locator('#sample').click();
+ await page.getByLabel('Verify row 1 0',{exact:true}).check();
+ const download=page.waitForEvent('download');
+ await page.locator('#download').click();
+ expect((await download).suggestedFilename()).toBe('smith-rv-parts-reviewed-catalog.csv');
+ await page.locator('#open-source-notices summary').click();
+ await expect(page.getByRole('link',{name:'Bundled dependency license notices'})).toBeVisible();
+ await page.locator('#branding-settings summary').click();
+ await page.locator('#brand-reset').click();
+ await expect(page.locator('#brand-name')).toHaveText('Catalog Converter');
+ expect(await page.evaluate(()=>localStorage.getItem('catalog-converter.brand.v1'))).toBeNull();
+});
+test('branding rejects invalid logo while leaving current branding untouched',async({page})=>{
+ await page.goto('/');
+ await page.locator('#branding-settings summary').click();
+ await page.locator('#brand-input-name').fill('Customer Catalog');
+ await page.locator('#brand-input-logo').setInputFiles({name:'fake.png',mimeType:'image/png',buffer:Buffer.from('not a real png')});
+ await page.locator('#brand-save').click();
+ await expect(page.locator('#brand-status')).toContainText('file contents do not match');
+ await expect(page.locator('#brand-name')).toHaveText('Catalog Converter');
+});
