@@ -15,7 +15,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "papaparse": "5.7.1",
+    "papaparse": "5.7.2",
     "pdfjs-dist": "6.5.438",
     "vite": "8.4.0"
   },
